@@ -47,4 +47,6 @@ px4_add_module(
 		controllib
 		geo
 		SlewRate
+		INCLUDES
+		/usr/include/eigen3
 	)

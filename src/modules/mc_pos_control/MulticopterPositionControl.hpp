@@ -35,6 +35,8 @@
  * Multicopter position controller.
  */
 
+
+
 #pragma once
 
 #include "PositionControl/PositionControl.hpp"
@@ -64,7 +66,9 @@
 #include <uORB/topics/vehicle_land_detected.h>
 #include <uORB/topics/vehicle_local_position.h>
 #include <uORB/topics/vehicle_local_position_setpoint.h>
-
+#include <uORB/topics/path_following_att_cmd.h>
+#include <uORB/topics/fusion_weight.h>
+#include <Eigen/Geometry>
 using namespace time_literals;
 
 class MulticopterPositionControl : public ModuleBase<MulticopterPositionControl>, public control::SuperBlock,
@@ -105,13 +109,18 @@ private:
 	uORB::Subscription _vehicle_constraints_sub{ORB_ID(vehicle_constraints)};
 	uORB::Subscription _vehicle_control_mode_sub{ORB_ID(vehicle_control_mode)};
 	uORB::Subscription _vehicle_land_detected_sub{ORB_ID(vehicle_land_detected)};
-
+	uORB::Subscription _path_following_att_cmd_sub{ORB_ID(path_following_att_cmd)};
+	uORB::Subscription _fusion_weight_sub{ORB_ID(fusion_weight)};
 	hrt_abstime _time_stamp_last_loop{0};		/**< time stamp of last loop iteration */
 	hrt_abstime _time_position_control_enabled{0};
 
 	trajectory_setpoint_s _setpoint{PositionControl::empty_trajectory_setpoint};
 	vehicle_control_mode_s _vehicle_control_mode{};
-
+    path_following_att_cmd_s _path_following_att_cmd;
+    fusion_weight_s _fusion_weight {
+		.timestamp = 0,
+		.fusion_weight = 0.0f,
+	};
 	vehicle_constraints_s _vehicle_constraints {
 		.timestamp = 0,
 		.speed_up = NAN,
@@ -224,4 +233,6 @@ private:
 	 * This should only happen briefly when transitioning and never during mode operation or by design.
 	 */
 	trajectory_setpoint_s generateFailsafeSetpoint(const hrt_abstime &now, const PositionControlStates &states, bool warn);
+
+	vehicle_attitude_setpoint_s fusion_attitude_setpoint(vehicle_attitude_setpoint_s &attitude_setpoint, path_following_att_cmd_s *path_following_att_cmd, fusion_weight_s *fusion_weight);
 };

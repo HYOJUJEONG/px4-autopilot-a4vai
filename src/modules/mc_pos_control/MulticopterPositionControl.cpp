@@ -333,7 +333,7 @@ void MulticopterPositionControl::Run()
 
 	perf_begin(_cycle_perf);
 	vehicle_local_position_s vehicle_local_position;
-
+	
 	if (_local_pos_sub.update(&vehicle_local_position)) {
 		const float dt =
 			math::constrain(((vehicle_local_position.timestamp_sample - _time_stamp_last_loop) * 1e-6f), 0.002f, 0.04f);
@@ -557,6 +557,36 @@ void MulticopterPositionControl::Run()
 			// Publish attitude setpoint output
 			vehicle_attitude_setpoint_s attitude_setpoint{};
 			_control.getAttitudeSetpoint(attitude_setpoint);
+			
+			// // PX4_INFO("fusion_weight: %f", (double)_fusion_weight.fusion_weight);
+			// PX4_INFO("pre-fused attitude_setpoint: %8.4f\t %8.4f\t %8.4f\t %8.4f",
+            //  (double)attitude_setpoint.q_d[0],
+            //  (double)attitude_setpoint.q_d[1],
+            //  (double)attitude_setpoint.q_d[2],
+            //  (double)attitude_setpoint.q_d[3]);
+
+			
+			// Fustion 
+			// if (_path_following_att_cmd_sub.update(&_path_following_att_cmd)) {
+			// 	PX4_INFO("path_following_att_cmd: %f, %f, %f, %f", (double)_path_following_att_cmd.pf_q_cmd[0], (double)_path_following_att_cmd.pf_q_cmd[1], (double)_path_following_att_cmd.pf_q_cmd[2], (double)_path_following_att_cmd.pf_q_cmd[3]);
+			// }
+
+			_path_following_att_cmd_sub.update(&_path_following_att_cmd);
+			_fusion_weight_sub.update(&_fusion_weight);
+
+			attitude_setpoint = fusion_attitude_setpoint(attitude_setpoint, &_path_following_att_cmd, &_fusion_weight);
+
+			// // print attitude setpoint
+			// PX4_INFO("fused attitude_setpoint: %8.4f\t %8.4f\t %8.4f\t %8.4f",
+            //  (double)attitude_setpoint.q_d[0],
+            //  (double)attitude_setpoint.q_d[1],
+            //  (double)attitude_setpoint.q_d[2],
+            //  (double)attitude_setpoint.q_d[3]);
+
+			
+			
+
+
 			attitude_setpoint.timestamp = hrt_absolute_time();
 			_vehicle_attitude_setpoint_pub.publish(attitude_setpoint);
 
@@ -576,6 +606,7 @@ void MulticopterPositionControl::Run()
 			_takeoff_status_pub.get().timestamp = hrt_absolute_time();
 			_takeoff_status_pub.update();
 		}
+
 	}
 
 	perf_end(_cycle_perf);
@@ -696,4 +727,50 @@ logging.
 extern "C" __EXPORT int mc_pos_control_main(int argc, char *argv[])
 {
 	return MulticopterPositionControl::main(argc, argv);
+}
+
+vehicle_attitude_setpoint_s MulticopterPositionControl::fusion_attitude_setpoint(vehicle_attitude_setpoint_s &attitude_setpoint, path_following_att_cmd_s *path_following_att_cmd, fusion_weight_s *fusion_weight)
+{
+	vehicle_attitude_setpoint_s pre_fusion_attitude_setpoint;
+	pre_fusion_attitude_setpoint = attitude_setpoint;
+	
+	attitude_setpoint.timestamp = hrt_absolute_time();
+
+	// // Command Debug
+	// PX4_INFO("fusion_weight: %f", (double)fusion_weight->fusion_weight);
+	// PX4_INFO("pre_fusion_attitude_setpoint: %f, %f, %f, %f", (double)pre_fusion_attitude_setpoint.q_d[0], (double)pre_fusion_attitude_setpoint.q_d[1], (double)pre_fusion_attitude_setpoint.q_d[2], (double)pre_fusion_attitude_setpoint.q_d[3]);
+	// PX4_INFO("path_following_att_cmd: %f, %f, %f, %f", (double)path_following_att_cmd->pf_q_cmd[0], (double)path_following_att_cmd->pf_q_cmd[1], (double)path_following_att_cmd->pf_q_cmd[2], (double)path_following_att_cmd->pf_q_cmd[3]);
+
+
+	// q(w, x, y, z)
+	Eigen::Quaterniond q1(pre_fusion_attitude_setpoint.q_d[3], pre_fusion_attitude_setpoint.q_d[0], pre_fusion_attitude_setpoint.q_d[1], pre_fusion_attitude_setpoint.q_d[2]);
+	Eigen::Quaterniond q2(path_following_att_cmd->pf_q_cmd[3], path_following_att_cmd->pf_q_cmd[0], path_following_att_cmd->pf_q_cmd[1], path_following_att_cmd->pf_q_cmd[2]);
+    
+	Eigen::Quaterniond q_interp = q1.slerp(fusion_weight->fusion_weight, q2);
+	attitude_setpoint.q_d[0] = q_interp.x();
+	attitude_setpoint.q_d[1] = q_interp.y();
+	attitude_setpoint.q_d[2] = q_interp.z();
+	attitude_setpoint.q_d[3] = q_interp.w();
+
+	// save in csv file
+	FILE *fp = fopen("/home/user/workspace/command_attitude.csv", "a");
+
+	if (fp != nullptr) {
+		fprintf(fp, "%f, %f, %f, %f, %f, %f, %f, %f, %f, %f, %f, %f, %f, %f\n", (double)attitude_setpoint.timestamp, (double)pre_fusion_attitude_setpoint.q_d[0], (double)pre_fusion_attitude_setpoint.q_d[1], (double)pre_fusion_attitude_setpoint.q_d[2], (double)pre_fusion_attitude_setpoint.q_d[3], (double)path_following_att_cmd->pf_q_cmd[0], (double)path_following_att_cmd->pf_q_cmd[1], (double)path_following_att_cmd->pf_q_cmd[2], (double)path_following_att_cmd->pf_q_cmd[3], (double)attitude_setpoint.q_d[0], (double)attitude_setpoint.q_d[1], (double)attitude_setpoint.q_d[2], (double)attitude_setpoint.q_d[3], (double)fusion_weight->fusion_weight);
+		fclose(fp);
+	}
+	else {
+		PX4_INFO("failed to open csv file");
+	}
+
+	for (int i = 0; i < 3; i++) {
+	    attitude_setpoint.thrust_body[i] = 
+	        fusion_weight->fusion_weight * path_following_att_cmd->pf_thrust_cmd[i] +
+	        (1.0f - fusion_weight->fusion_weight) * attitude_setpoint.thrust_body[i];
+	}	
+	
+	// // Fusion Command Debug
+	// PX4_INFO("attitude_setpoint: %f, %f, %f, %f", (double)attitude_setpoint.q_d[0], (double)attitude_setpoint.q_d[1], (double)attitude_setpoint.q_d[2], (double)attitude_setpoint.q_d[3]);
+	
+	return attitude_setpoint;
 }

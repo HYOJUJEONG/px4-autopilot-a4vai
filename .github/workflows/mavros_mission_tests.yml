@@ -23,6 +23,7 @@ jobs:
           #- {vehicle: "standard_vtol", mission: "VTOL_mission_1",  build_type: "AddressSanitizer"}
           #- {vehicle: "tailsitter",    mission: "VTOL_mission_1",  build_type: "RelWithDebInfo"}
           #- {vehicle: "tiltrotor",     mission: "VTOL_mission_1",  build_type: "RelWithDebInfo"}
+          - {vehicle: "s2000",         mission: "MC_mission_box", build_type: "RelWithDebInfo"}
 
     container:
       image: px4io/px4-dev-ros-melodic:2021-09-08

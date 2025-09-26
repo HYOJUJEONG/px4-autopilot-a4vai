@@ -87,3 +87,9 @@ subscriptions:
 
   - topic: /fmu/in/vehicle_trajectory_waypoint
     type: px4_msgs::msg::VehicleTrajectoryWaypoint
+
+  - topic: /fmu/in/path_following_att_cmd
+    type: px4_msgs::msg::PathFollowingAttCmd
+
+  - topic: /fmu/in/fusion_weight
+    type: px4_msgs::msg::FusionWeight
